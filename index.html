@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medicine Reminder – PWA</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2563eb">
+<meta name="color-scheme" content="light dark">
+<style>
+  :root{
+    --bg:#f6f8ff; --ink:#0f172a; --muted:#64748b; --panel:#ffffff;
+    --primary:#2563eb; --ring:#c7d2fe; --good:#10b981; --bad:#ef4444;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0b1220; --ink:#e5e7eb; --muted:#94a3b8; --panel:#0f172a; --primary:#22d3ee; --ring:#164e63; }
+  }
+  body{ margin:0; background:var(--bg); color:var(--ink); font-family:system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  .sheet{ width:min(900px, 100%); margin:0 auto; padding:18px; }
+  header{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+  h1{ margin:0; font-size:26px; }
+  .sub{ color:var(--muted); font-size:13px; }
+  .grid{ display:grid; grid-template-columns: 1.1fr .9fr; gap:16px; }
+  @media (max-width:900px){ .grid{ grid-template-columns:1fr; } }
+  .card{
+    border:1px solid rgba(0,0,0,.06); border-radius:14px; padding:14px; background:var(--panel);
+    box-shadow:0 4px 14px rgba(0,0,0,.07);
+  }
+  .title{ margin:0 0 10px 0; font-size:18px; }
+  form .row{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:560px){ form .row{ grid-template-columns:1fr; } }
+  label{ display:block; font-size:12px; color:var(--muted); margin:6px 0 6px 2px; }
+  input[type=text], textarea, select{
+    width:100%; padding:12px 14px; border-radius:12px;
+    border:1px solid var(--ring); background:#fff0; color:inherit; font-size:14px;
+  }
+  textarea{ min-height:70px; resize:vertical; }
+  .ctrls{ display:flex; gap:10px; align-items:center; margin-top:10px; flex-wrap:wrap; }
+  .btn{
+    appearance:none; border:none; padding:12px 16px; border-radius:12px; cursor:pointer;
+    background:linear-gradient(135deg, var(--primary), #7c3aed); color:white; font-weight:700;
+    box-shadow: 0 8px 18px rgba(37,99,235,.35);
+  }
+  .btn.ghost{ background:transparent; color:var(--muted); border:1px solid var(--ring); box-shadow:none; }
+  .list{ display:flex; flex-direction:column; gap:10px; max-height:420px; overflow:auto; padding-right:4px; }
+  .item{ display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center; border:1px solid var(--ring); border-radius:12px; padding:10px; }
+  .meta{ display:flex; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--muted); }
+  .pill{ border:1px solid var(--ring); border-radius:999px; padding:2px 8px; }
+  .ok{ color:var(--good); } .off{ color:var(--bad); }
+  .toast{ position:fixed; left:50%; transform:translateX(-50%); bottom:20px; background:#031b1f; color:#d9fbff; border:1px solid #0a3a44; padding:12px 16px; border-radius:12px; display:none; z-index:1000; }
+  .alarm-controls{ display:none; gap:10px; margin-top:10px; }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <header>
+      <div>
+        <h1>💊 Medicine Reminder</h1>
+        <div class="sub">No permissions • Works offline (while open) • Daily repeat • Installable (PWA)</div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap">
+        <button id="exportBtn" class="btn ghost" title="Export reminders JSON">Export</button>
+        <button id="downloadHtmlBtn" class="btn ghost" title="Download this website as HTML">Download HTML</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2 class="title">Add Reminder (One by One)</h2>
+        <form id="reminderForm">
+          <div class="row">
+            <div>
+              <label for="name">Medicine</label>
+              <input id="name" name="name" type="text" placeholder="e.g., Paracetamol" required>
+            </div>
+            <div>
+              <label for="dose">Dose (optional)</label>
+              <input id="dose" name="dose" type="text" placeholder="e.g., 500 mg">
+            </div>
+          </div>
+
+          <label for="notes">Notes (optional)</label>
+          <textarea id="notes" name="notes" placeholder="e.g., After food, with water"></textarea>
+
+          <div class="row">
+            <div>
+              <label for="hour">Hour</label>
+              <select id="hour" required></select>
+            </div>
+            <div>
+              <label for="minute">Minute</label>
+              <select id="minute" required></select>
+            </div>
+          </div>
+
+          <div class="ctrls">
+            <label style="display:inline-flex; align-items:center; gap:8px; font-size:12px; color:#64748b;">
+              <input id="ampm" type="checkbox"> <span>PM (off = AM)</span>
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:8px; font-size:12px; color:#64748b;">
+              <input id="soundToggle" type="checkbox" checked> <span>Play sound (loud)</span>
+            </label>
+            <button type="submit" class="btn" style="margin-left:auto;">Save Reminder</button>
+          </div>
+          <div class="sub" style="margin-top:6px">This app never asks Notification permission. It shows an in-app alert and plays a tone at the time.</div>
+        </form>
+
+        <div class="alarm-controls" id="alarmControls">
+          <button id="stopBtn" class="btn">Stop Alarm</button>
+          <button id="snooze5" class="btn ghost">Snooze 5 min</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="title">All Reminders (Daily)</h2>
+        <div id="list" class="list"></div>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <audio id="tone" preload="auto" src="assets/alarm.wav"></audio>
+
+<script>
+(function(){
+  const $ = (s)=>document.querySelector(s);
+  const list = $('#list'), form = $('#reminderForm'), toast = $('#toast');
+  const tone = $('#tone');
+  const stopBtn = $('#stopBtn'), snoozeBtn = $('#snooze5');
+  const alarmControls = $('#alarmControls');
+  const storeKey = 'meds.pwa.v1';
+  const Timers = new Map();
+  let ctx=null, ringInterval=null, autoStop=null, currentRingingId=null;
+
+  // Fill time selectors
+  (function(){
+    const h=$('#hour'), m=$('#minute');
+    for(let i=1;i<=12;i++){ const o=document.createElement('option'); o.value=String(i).padStart(2,'0'); o.textContent=o.value; h.appendChild(o); }
+    for(let i=0;i<60;i++){ const o=document.createElement('option'); o.value=String(i).padStart(2,'0'); o.textContent=o.value; m.appendChild(o); }
+  })();
+
+  // Utils
+  function uid(){ return Math.random().toString(36).slice(2)+Date.now().toString(36); }
+  function showToast(msg){ toast.textContent=msg; toast.style.display='block'; clearTimeout(showToast._t); showToast._t=setTimeout(()=>toast.style.display='none',2500); }
+  function to24h(hh,mm,isPM){ let h=parseInt(hh,10); if(isPM&&h<12)h+=12; if(!isPM&&h===12)h=0; return `${String(h).padStart(2,'0')}:${String(parseInt(mm,10)).padStart(2,'0')}`; }
+  function to12h(hhmm){ let [h,m]=hhmm.split(':').map(Number); const ap=h>=12?'PM':'AM'; h=h%12; if(h===0)h=12; return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')} ${ap}`; }
+  function nextOccurrence(time24){ const [h,m]=time24.split(':').map(Number); const now=new Date(), t=new Date(); t.setHours(h,m,0,0); if(t<=now) t.setDate(t.getDate()+1); return t; }
+
+  // Storage
+  const S={ all(){ try{return JSON.parse(localStorage.getItem(storeKey))||[]}catch{return[]} }, save(a){ localStorage.setItem(storeKey, JSON.stringify(a)); } };
+
+  // Audio
+  function primeAudio(){ try{ if(!ctx) ctx=new (window.AudioContext||window.webkitAudioContext)(); if(ctx.state==='suspended') ctx.resume(); }catch(e){} }
+  function oneBeep(){
+    try{
+      primeAudio();
+      if(ctx){
+        const o=ctx.createOscillator(), g=ctx.createGain(); o.type='square'; o.frequency.value=880;
+        o.connect(g); g.connect(ctx.destination);
+        const t=ctx.currentTime;
+        g.gain.setValueAtTime(0.0001,t);
+        g.gain.exponentialRampToValueAtTime(0.35,t+0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001,t+0.37);
+        o.start(t); o.stop(t+0.37);
+        return;
+      }
+    }catch(e){}
+    tone.currentTime=0; tone.play().catch(()=>{});
+  }
+  function startRinging(long=true){
+    stopRinging();
+    if(!$('#soundToggle').checked){ alarmControls.style.display='flex'; return; }
+    oneBeep();
+    ringInterval=setInterval(oneBeep, 700);
+    tone.currentTime=0; tone.play().catch(()=>{});
+    autoStop=setTimeout(stopRinging, long?20000:6000);
+    alarmControls.style.display='flex';
+  }
+  function stopRinging(){
+    if(ringInterval){ clearInterval(ringInterval); ringInterval=null; }
+    if(autoStop){ clearTimeout(autoStop); autoStop=null; }
+    try{ tone.pause(); }catch(e){}
+    alarmControls.style.display='none';
+    currentRingingId=null;
+  }
+
+  stopBtn.addEventListener('click', stopRinging);
+  snoozeBtn.addEventListener('click', ()=>{
+    if(!currentRingingId) return;
+    // fire again in 5 minutes
+    setTimeout(()=>{ openAlarm(currentRingingId, true); }, 5*60*1000);
+    showToast('Snoozed for 5 minutes');
+    stopRinging();
+  });
+
+  // Scheduler
+  function schedule(med){
+    cancel(med.id);
+    if(!med.enabled) return;
+    const next=nextOccurrence(med.time24);
+    const delay=Math.max(0, next.getTime()-Date.now());
+    const tid=setTimeout(()=> fire(med.id), delay);
+    Timers.set(med.id, tid);
+  }
+  function cancel(id){ const tid=Timers.get(id); if(tid){ clearTimeout(tid); Timers.delete(id);} }
+  function fire(id){
+    const meds=S.all(); const med=meds.find(x=>x.id===id);
+    if(!med || !med.enabled) return;
+    openAlarm(id, /*long*/true);
+    schedule(med);
+  }
+  function openAlarm(id, long){
+    const meds=S.all(); const med=meds.find(x=>x.id===id);
+    if(!med) return;
+    showToast(`⏰ ${med.name} ${med.dose? '— '+med.dose:''} ${med.notes? '• '+med.notes:''}`);
+    currentRingingId=id;
+    startRinging(long);
+  }
+
+  // UI
+  function render(){
+    const meds=S.all().sort((a,b)=>a.time24.localeCompare(b.time24));
+    list.innerHTML='';
+    meds.forEach(med=>{
+      const next=nextOccurrence(med.time24);
+      const el=document.createElement('div'); el.className='item';
+      el.innerHTML=`
+      <div>
+        <div style="font-weight:700">${med.name}</div>
+        <div class="meta">
+          <span class="pill">${med.dose?med.dose:'—'}</span>
+          <span class="pill">${to12h(med.time24)}</span>
+          <span class="pill">next: ${next.toLocaleString()}</span>
+          <span class="pill ${med.enabled?'ok':'off'}">${med.enabled?'enabled':'disabled'}</span>
+        </div>
+        ${med.notes? `<div class="sub" style="margin-top:6px">${med.notes}</div>`:''}
+      </div>
+      <div style="display:flex; gap:8px">
+        <button class="btn ghost" data-act="toggle" data-id="${med.id}">🔔</button>
+        <button class="btn ghost" data-act="del" data-id="${med.id}">🗑️</button>
+      </div>`;
+      list.appendChild(el);
+    });
+  }
+  function addReminder(data){ const meds=S.all(); meds.push(data); S.save(meds); render(); schedule(data); showToast('Reminder saved'); }
+  function del(id){ const meds=S.all().filter(x=>x.id!==id); S.save(meds); cancel(id); render(); showToast('Deleted'); }
+  function toggle(id){ const meds=S.all(); const m=meds.find(x=>x.id===id); if(!m)return; m.enabled=!m.enabled; S.save(meds); if(m.enabled) schedule(m); else cancel(m.id); render(); }
+
+  list.addEventListener('click', (e)=>{
+    const btn=e.target.closest('button[data-act]'); if(!btn) return;
+    const id=btn.getAttribute('data-id'); const act=btn.getAttribute('data-act');
+    if(act==='del') del(id);
+    if(act==='toggle') toggle(id);
+  });
+
+  form.addEventListener('submit', (ev)=>{
+    ev.preventDefault();
+    primeAudio();
+    const name=$('#name').value.trim();
+    const dose=$('#dose').value.trim();
+    const notes=$('#notes').value.trim();
+    const hour=$('#hour').value;
+    const minute=$('#minute').value;
+    const isPM=$('#ampm').checked;
+    if(!name){ showToast('Enter a medicine name'); return; }
+    if(!hour || !minute){ showToast('Select hour and minute'); return; }
+    const time24=to24h(hour, minute, isPM);
+    addReminder({ id:uid(), name, dose, notes, time24, enabled:true });
+    form.reset();
+  });
+
+  // Export JSON
+  $('#exportBtn').addEventListener('click', ()=>{
+    const blob=new Blob([JSON.stringify(S.all(),null,2)],{type:'application/json'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='medicine-reminders.json'; a.click(); URL.revokeObjectURL(a.href);
+  });
+  // Download HTML
+  $('#downloadHtmlBtn').addEventListener('click', ()=>{
+    const source='<!DOCTYPE html>\\n'+document.documentElement.outerHTML;
+    const blob=new Blob([source],{type:'text/html'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='medicine-reminder.html'; a.click(); URL.revokeObjectURL(a.href);
+  });
+
+  // Init
+  render(); S.all().forEach(schedule);
+})();
+
+// Register SW
+if('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('./service-worker.js').catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
